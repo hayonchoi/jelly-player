@@ -14,7 +14,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1a1d16;font:15px/1.4 
 .top{position:fixed;left:0;right:0;top:0;padding:calc(env(safe-area-inset-top) + 14px) 18px 0;display:flex;align-items:center;justify-content:space-between;z-index:3;pointer-events:none}
 .top a,.top button{pointer-events:auto}
 .logo{font-family:'DM Serif Display',serif;font-size:19px;color:#fff;text-shadow:0 1px 10px #0008;text-decoration:none}
-#hint{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom) + 84px);text-align:center;font-size:13px;color:#fff;text-shadow:0 1px 8px #000a;pointer-events:none;z-index:3;transition:opacity .8s}
+#hint{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom) + 90px);text-align:center;font:400 24px 'DM Serif Display',serif;color:#fff;text-shadow:0 1px 8px #000a;pointer-events:none;z-index:3;transition:opacity .8s}
 .bar{position:fixed;left:0;right:0;bottom:0;padding:0 10px calc(env(safe-area-inset-bottom) + 18px);display:flex;gap:6px;justify-content:center;z-index:3;flex-wrap:nowrap}
 .bar button{border:0;border-radius:99px;padding:10px 12px;font:600 13px system-ui,sans-serif;cursor:pointer;background:#ffffffd9;color:#1f2a22;box-shadow:0 6px 18px #0004;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
 .bar #shot{background:#1f2a22;color:#fff}
@@ -36,10 +36,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1a1d16;font:15px/1.4 
 <video id="vid" playsinline muted autoplay></video>
 <canvas id="gl" aria-label="A glossy jelly music player floating over your camera"></canvas>
 <canvas id="ui"></canvas>
-<div class="top"><span class="logo">jelly player</span></div>
-<div id="mood"></div>
-<div id="hint">take or pick any photo — get a song that fits it ✦</div>
-<div class="bar" id="barLive"><button id="pick">🖼 pick a photo</button><button id="snap">📸 take a photo</button></div>
+<div id="hint">take a photo and get your song</div>
+<div class="bar" id="barLive"><button id="pick" aria-label="Pick a photo">🖼</button><button id="snap">📸 take a photo</button></div>
 <div class="bar" id="barPhoto" hidden><button id="again" aria-label="New photo">↺</button><button id="reroll">🎲 new song</button><button id="tint" aria-label="Jelly color">🎨</button><button id="stk" aria-label="Sticker">✨</button><button id="shot">💾 save</button></div>
 <input type="file" id="file" accept="image/*" hidden><input type="file" id="pfile" accept="image/*" hidden>
 <div id="cd"></div><div id="flash"></div>
@@ -62,7 +60,7 @@ function paintBG(){BG.width=W*D;BG.height=H*D;bx.setTransform(D,0,0,D,0,0);
 /* ---------- the jelly, lit in a shader ---------- */
 const VS='attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
 const FS=`precision highp float;
-uniform vec2 uRes,uC;uniform float uK,uT,uSq,uMode,uVid;uniform vec3 uTint;uniform vec2 uVT;uniform sampler2D uBg;
+uniform vec2 uRes,uC;uniform float uK,uT,uSq,uMode,uVid,uShow;uniform vec3 uTint;uniform vec2 uVT;uniform sampler2D uBg;
 float smin(float a,float b,float k){float h=clamp(.5+.5*(b-a)/k,0.,1.);return mix(b,a,h)-k*h*(1.-h);}
 float box(vec2 p,vec2 b,float r){vec2 q=abs(p)-b+r;return length(max(q,0.))+min(max(q.x,q.y),0.)-r;}
 float sdf(vec2 p){
@@ -84,7 +82,7 @@ vec3 bg(vec2 f){vec2 uv=f/uRes;
   if(uVid>.5){uv=(uv-.5)*uVT+.5;uv.x=1.-uv.x;}
   return texture2D(uBg,uv).rgb;}
 void main(){
-  vec2 f=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y);vec2 p=(f-uC)/uK;
+  vec2 f=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y);if(uShow<.5){gl_FragColor=vec4(bg(f),1.);return;}vec2 p=(f-uC)/uK;
   float d=sdf(p),px=1.5/uK,a=smoothstep(px,-px,d);
   float e=1.5/uK,h=hgt(p);vec2 gr=vec2(hgt(p+vec2(e,0.))-hgt(p-vec2(e,0.)),hgt(p+vec2(0.,e))-hgt(p-vec2(0.,e)))/(2.*e);
   vec3 N=normalize(vec3(-gr*.26,1.));N.y=-N.y;
@@ -110,7 +108,7 @@ function sh(t,s){const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShade
 const pr=gl.createProgram();gl.attachShader(pr,sh(gl.VERTEX_SHADER,VS));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,FS));gl.linkProgram(pr);gl.useProgram(pr);
 gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
 const lp=gl.getAttribLocation(pr,'p');gl.enableVertexAttribArray(lp);gl.vertexAttribPointer(lp,2,gl.FLOAT,false,0,0);
-const U={};for(const n of['uRes','uC','uK','uT','uSq','uMode','uVid','uTint','uVT','uBg'])U[n]=gl.getUniformLocation(pr,n);
+const U={};for(const n of['uRes','uC','uK','uT','uSq','uMode','uVid','uShow','uTint','uVT','uBg'])U[n]=gl.getUniformLocation(pr,n);
 const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);for(const[k,v]of[[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);
 function upBG(){gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,BG)}
 function size(){D=Math.min(2,devicePixelRatio||1);W=innerWidth;H=innerHeight;cv.width=ui.width=W*D;cv.height=ui.height=H*D;u.setTransform(D,0,0,D,0,0);gl.viewport(0,0,W*D,H*D);
@@ -148,15 +146,15 @@ function drawUI(c,cx,cy,k,t){const L=(x,y)=>[cx+x*k,cy+y*k];c.save();
 /* ---------- frame loop ---------- */
 let sq=0,sqT=0;
 function render(t,mode){gl.uniform2f(U.uRes,W*D,H*D);gl.uniform2f(U.uC,C[0]*D,C[1]*D);gl.uniform1f(U.uK,K*D);gl.uniform1f(U.uT,t/1000);
-  gl.uniform1f(U.uSq,sq);gl.uniform1f(U.uMode,mode);gl.uniform1f(U.uVid,hasCam&&!photo?1:0);gl.uniform3fv(U.uTint,customTint||TINTS[ti]);
+  gl.uniform1f(U.uSq,sq);gl.uniform1f(U.uMode,mode);gl.uniform1f(U.uShow,photo?1:0);gl.uniform1f(U.uVid,hasCam&&!photo?1:0);gl.uniform3fv(U.uTint,customTint||TINTS[ti]);
   let vt=[1,1];if(hasCam&&!photo){const vw=vid.videoWidth,vh=vid.videoHeight,s=Math.max(W/vw,H/vh);vt=[W/(vw*s),H/(vh*s)]}gl.uniform2f(U.uVT,vt[0],vt[1]);
   gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);gl.drawArrays(gl.TRIANGLES,0,3)}
 function frame(t){if(hasCam&&!photo&&vid.readyState>=2){gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,vid)}
   if(Ct&&!drag){C=[C[0]+(Ct[0]-C[0])*.12,C[1]+(Ct[1]-C[1])*.12];if(Math.hypot(Ct[0]-C[0],Ct[1]-C[1])<.5)Ct=null}
-  sq*=.94;render(t,0);u.clearRect(0,0,W,H);drawUI(u,C[0],C[1],K,t);requestAnimationFrame(frame)}
+  sq*=.94;render(t,0);u.clearRect(0,0,W,H);if(photo)drawUI(u,C[0],C[1],K,t);requestAnimationFrame(frame)}
 /* ---------- touch: buttons on the player, drag to move ---------- */
 let drag=null;
-function hit(x,y){const lx=(x-C[0])/K,ly=(y-C[1])/K;if(Math.abs(lx)>1.15||Math.abs(ly)>.55)return null;
+function hit(x,y){if(!photo)return null;const lx=(x-C[0])/K,ly=(y-C[1])/K;if(Math.abs(lx)>1.15||Math.abs(ly)>.55)return null;
   if(ly>.2&&ly<.42){if(Math.abs(lx)<.12)return'play';if(Math.abs(lx+.27)<.12)return'prev';if(Math.abs(lx-.27)<.12)return'next'}
   if(lx>-.78&&lx<-.4&&ly>-.28&&ly<.08)return'cover';if(lx>-.4&&lx<.5&&ly>-.24&&ly<.02)return'title';return'body'}
 ui.addEventListener('pointerdown',e=>{const h=hit(e.clientX,e.clientY);if(!h)return;drag={h,x:e.clientX,y:e.clientY,c:[...C],moved:false};ui.setPointerCapture(e.pointerId)});
@@ -229,7 +227,7 @@ async function findSong([t,a]){const r={title:t,artist:a,img:null,preview:null};
 function vinyl(){const c=document.createElement('canvas');c.width=c.height=240;const x=c.getContext('2d');x.fillStyle='#3b4528';x.fillRect(0,0,240,240);x.fillStyle='#111';x.beginPath();x.arc(120,120,82,0,7);x.fill();x.fillStyle=`hsl(${Math.random()*360},70%,65%)`;x.beginPath();x.arc(120,120,24,0,7);x.fill();return c}
 let AC=null;
 function tick(){try{AC=AC||new AudioContext();const n=AC.createOscillator(),q=AC.createGain();n.frequency.value=1400+Math.random()*500;q.gain.setValueAtTime(.05,AC.currentTime);q.gain.exponentialRampToValueAtTime(.0001,AC.currentTime+.05);n.connect(q).connect(AC.destination);n.start();n.stop(AC.currentTime+.05)}catch(e){}}
-function moodChip(t){$('mood').textContent=t;$('mood').style.opacity=t?1:0}
+function moodChip(){}
 /* spin through titles, then land on a song that fits the mood */
 async function spinTo(moodP){const all=Object.values(MOODS).flatMap(m=>m.songs);
   au.muted=true;au.play().then(()=>au.pause()).catch(()=>{});
@@ -263,7 +261,7 @@ async function usePhoto(src,mirror){if(busy)return;busy=true;photo=true;
   let still=src;if(src.videoWidth){still=document.createElement('canvas');still.width=src.videoWidth;still.height=src.videoHeight;still.getContext('2d').drawImage(src,0,0)}
   drawPhoto(still,mirror);Ct=place();
   $('flash').style.transition='none';$('flash').style.opacity=1;requestAnimationFrame(()=>{$('flash').style.transition='opacity .6s';$('flash').style.opacity=0});
-  $('hint').style.opacity=0;$('barLive').hidden=true;$('barPhoto').hidden=false;moodChip('reading your photo…');
+  $('hint').hidden=true;$('barLive').hidden=true;$('barPhoto').hidden=false;moodChip('reading your photo…');
   curRead=readPhoto(still).then(m=>{curMood=m.mood;if(m.tint)customTint=m.tint;return m});
   await spinTo(curRead);busy=false}
 $('snap').onclick=async()=>{if(!hasCam){$('pfile').click();return}if(busy)return;
@@ -272,7 +270,7 @@ $('pick').onclick=()=>$('pfile').click();
 $('pfile').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const im=new Image();im.onload=()=>usePhoto(im,false);im.src=URL.createObjectURL(f)};
 $('reroll').onclick=async()=>{if(busy||!curRead)return;busy=true;await spinTo(curRead);busy=false};
 $('again').onclick=()=>{if(busy)return;photo=false;customTint=null;au.pause();au.removeAttribute('src');title='your song ✦';artist='take or pick a photo';cover=vinyl();moodChip('');
-  $('barPhoto').hidden=true;$('barLive').hidden=false;$('hint').style.opacity=1;paintBG();if(!hasCam)upBG()};
+  $('barPhoto').hidden=true;$('barLive').hidden=false;$('hint').hidden=false;paintBG();if(!hasCam)upBG()};
 function compose(){const t=performance.now();render(t,0);const c=document.createElement('canvas');c.width=W*D;c.height=H*D;const x=c.getContext('2d');x.drawImage(cv,0,0);x.scale(D,D);drawUI(x,C[0],C[1],K,t);return c}
 $('shot').onclick=()=>{show(compose(),'jelly-photo.png','');const p=$('ptxt');const b=document.createElement('b');b.textContent='your song: '+title+' — '+artist;p.appendChild(b);
   if(au.getAttribute('src')){const sm=document.createElement('small');sm.textContent='30-sec preview from Apple Music';p.appendChild(sm)}};
