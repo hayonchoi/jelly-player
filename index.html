@@ -38,7 +38,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1a1d16;font:15px/1.4 
 <canvas id="ui"></canvas>
 <div id="hint">take a photo and get your song</div>
 <div class="bar" id="barLive"><button id="pick" aria-label="Pick a photo">🖼</button><button id="snap">📸 take a photo</button></div>
-<div class="bar" id="barPhoto" hidden><button id="again" aria-label="New photo">↺</button><button id="reroll">🎲 new song</button><button id="tint" aria-label="Jelly color">🎨</button><button id="stk" aria-label="Sticker">✨</button><button id="shot">💾 save</button></div>
+<div class="bar" id="barPhoto" hidden><button id="again" aria-label="New photo">↺</button><button id="reroll">🎲 new song</button><button id="tint" aria-label="Jelly color">🎨</button><button id="shot">💾 save</button></div>
 <input type="file" id="file" accept="image/*" hidden><input type="file" id="pfile" accept="image/*" hidden>
 <div id="cd"></div><div id="flash"></div>
 <div id="out" hidden><div><img id="pimg" alt="Your jelly player"><p id="ptxt"></p><div class="row"><button id="save">Save</button><button id="close">Back</button></div></div></div>
@@ -274,7 +274,7 @@ $('again').onclick=()=>{if(busy)return;photo=false;customTint=null;au.pause();au
 function compose(){const t=performance.now();render(t,0);const c=document.createElement('canvas');c.width=W*D;c.height=H*D;const x=c.getContext('2d');x.drawImage(cv,0,0);x.scale(D,D);drawUI(x,C[0],C[1],K,t);return c}
 $('shot').onclick=()=>{show(compose(),'jelly-photo.png','');const p=$('ptxt');const b=document.createElement('b');b.textContent='your song: '+title+' — '+artist;p.appendChild(b);
   if(au.getAttribute('src')){const sm=document.createElement('small');sm.textContent='30-sec preview from Apple Music';p.appendChild(sm)}};
-$('stk').onclick=()=>{const t=performance.now();render(t,1);const bw=K*2.4,bh=K*1.15,x0=C[0]-bw/2,y0=C[1]-bh/2;
+const _stk=()=>{const t=performance.now();render(t,1);const bw=K*2.4,bh=K*1.15,x0=C[0]-bw/2,y0=C[1]-bh/2;
   const c=document.createElement('canvas');c.width=bw*D;c.height=bh*D;const x=c.getContext('2d');x.drawImage(cv,x0*D,y0*D,bw*D,bh*D,0,0,bw*D,bh*D);x.scale(D,D);drawUI(x,bw/2,bh/2,K,t);
   render(t,0);show(c,'jelly-sticker.png','see-through sticker — paste it on your story ✦')};
 $('close').onclick=()=>{$('out').hidden=true};
