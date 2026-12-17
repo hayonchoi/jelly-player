@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Jelly Player</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&display=swap" rel="stylesheet">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#1a1d16;font:15px/1.4 system-ui,-apple-system,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;color:#fff;-webkit-user-select:none;user-select:none;touch-action:none}
+#gl,#ui{position:fixed;inset:0;width:100%;height:100%}
+#vid{position:fixed;width:1px;height:1px;opacity:0;pointer-events:none}
+.top{position:fixed;left:0;right:0;top:0;padding:calc(env(safe-area-inset-top) + 14px) 18px 0;display:flex;align-items:center;justify-content:space-between;z-index:3;pointer-events:none}
+.top a,.top button{pointer-events:auto}
+.logo{font-family:'DM Serif Display',serif;font-size:19px;color:#fff;text-shadow:0 1px 10px #0008;text-decoration:none}
+#hint{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom) + 84px);text-align:center;font-size:13px;color:#fff;text-shadow:0 1px 8px #000a;pointer-events:none;z-index:3;transition:opacity .8s}
+.bar{position:fixed;left:0;right:0;bottom:0;padding:0 10px calc(env(safe-area-inset-bottom) + 18px);display:flex;gap:6px;justify-content:center;z-index:3;flex-wrap:nowrap}
+.bar button{border:0;border-radius:99px;padding:10px 12px;font:600 13px system-ui,sans-serif;cursor:pointer;background:#ffffffd9;color:#1f2a22;box-shadow:0 6px 18px #0004;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.bar #shot{background:#1f2a22;color:#fff}
+#cd{position:fixed;inset:0;display:grid;place-items:center;font-family:'DM Serif Display',serif;font-size:min(34vw,200px);color:#fff;text-shadow:0 4px 30px #0008;pointer-events:none;z-index:4}
+#mood{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 56px);background:#0007;color:#fff;border-radius:99px;padding:6px 14px;font:600 13px system-ui,sans-serif;z-index:3;pointer-events:none;opacity:0;transition:opacity .3s;white-space:nowrap;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.bar[hidden]{display:none}
+#flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:5;transition:opacity .5s}
+#out{position:fixed;inset:0;background:#0b141cf2;z-index:6;display:grid;place-items:center;padding:20px}
+#out[hidden]{display:none}
+#out img{max-width:min(88vw,420px);max-height:66vh;border-radius:10px;display:block;margin:0 auto 16px;background:repeating-conic-gradient(#3a3f45 0 25%,#2b2f34 0 50%) 0 0/18px 18px}
+#out small{display:block;font-size:11px;opacity:.6;margin-top:4px}
+#out p{margin:0 0 14px;line-height:1.5;text-align:center;font-size:13px;color:#cfd6dd}
+#out .row{display:flex;gap:10px;justify-content:center}
+#out button{border:0;border-radius:99px;padding:12px 20px;font:600 15px system-ui,sans-serif;cursor:pointer}
+#save{background:#fff;color:#1f2a22}#close{background:#ffffff26;color:#fff}
+</style>
+</head>
+<body>
+<video id="vid" playsinline muted autoplay></video>
+<canvas id="gl" aria-label="A glossy jelly music player floating over your camera"></canvas>
+<canvas id="ui"></canvas>
+<div class="top"><span class="logo">jelly player</span></div>
+<div id="mood"></div>
+<div id="hint">take or pick any photo — get a song that fits it ✦</div>
+<div class="bar" id="barLive"><button id="pick">🖼 pick a photo</button><button id="snap">📸 take a photo</button></div>
+<div class="bar" id="barPhoto" hidden><button id="again" aria-label="New photo">↺</button><button id="reroll">🎲 new song</button><button id="tint" aria-label="Jelly color">🎨</button><button id="stk" aria-label="Sticker">✨</button><button id="shot">💾 save</button></div>
+<input type="file" id="file" accept="image/*" hidden><input type="file" id="pfile" accept="image/*" hidden>
+<div id="cd"></div><div id="flash"></div>
+<div id="out" hidden><div><img id="pimg" alt="Your jelly player"><p id="ptxt"></p><div class="row"><button id="save">Save</button><button id="close">Back</button></div></div></div>
+<script>
+const $=id=>document.getElementById(id);
+const cv=$('gl'),ui=$('ui'),u=ui.getContext('2d'),vid=$('vid');
+const gl=cv.getContext('webgl',{preserveDrawingBuffer:true,premultipliedAlpha:false,alpha:true});
+let W,H,D,K,C,Ct=null,hasCam=false;
+const TINTS=[[.60,.66,.38],[1.,.58,.68],[.62,.80,1.],[.92,.30,.34],[.90,.78,.55]];
+let ti=+localStorage.getItem('jelly-tint')||0;
+let title='your song ✦',artist='take or pick a photo',photo=false,customTint=null;
+/* ---------- a cosy background for when there is no camera: warm room and fairy lights ---------- */
+const BG=document.createElement('canvas'),bx=BG.getContext('2d');
+function paintBG(){BG.width=W*D;BG.height=H*D;bx.setTransform(D,0,0,D,0,0);
+  const g=bx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#3d4a2f');g.addColorStop(.55,'#6b6a3f');g.addColorStop(1,'#a8743f');bx.fillStyle=g;bx.fillRect(0,0,W,H);
+  const w=bx.createRadialGradient(W*.72,H*.62,0,W*.72,H*.62,Math.max(W,H)*.6);w.addColorStop(0,'#ffb46a99');w.addColorStop(1,'#ffb46a00');bx.fillStyle=w;bx.fillRect(0,0,W,H);
+  for(let i=0;i<46;i++){const x=Math.random()*W,y=Math.random()*H*.75,r=6+Math.random()*26,c=['255,214,140','255,170,110','255,235,200','190,230,170'][i%4];
+    const q=bx.createRadialGradient(x,y,0,x,y,r);q.addColorStop(0,`rgba(${c},.85)`);q.addColorStop(.6,`rgba(${c},.35)`);q.addColorStop(1,`rgba(${c},0)`);bx.fillStyle=q;bx.beginPath();bx.arc(x,y,r,0,7);bx.fill()}}
+/* ---------- the jelly, lit in a shader ---------- */
+const VS='attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
+const FS=`precision highp float;
+uniform vec2 uRes,uC;uniform float uK,uT,uSq,uMode,uVid;uniform vec3 uTint;uniform vec2 uVT;uniform sampler2D uBg;
+float smin(float a,float b,float k){float h=clamp(.5+.5*(b-a)/k,0.,1.);return mix(b,a,h)-k*h*(1.-h);}
+float box(vec2 p,vec2 b,float r){vec2 q=abs(p)-b+r;return length(max(q,0.))+min(max(q.x,q.y),0.)-r;}
+float sdf(vec2 p){
+  float w=sin(uT*1.7)*.012,s=uSq*sin(uT*18.)*.05;p*=vec2(1.+s,1.-s);
+  float d=box(p,vec2(.80,.21),.21);
+  d=smin(d,length(p-vec2(-.66+w,.02))-.37,.16);
+  d=smin(d,length(p-vec2(-.22,-.10-w))-.37,.16);
+  d=smin(d,length(p-vec2(.26-w,.06))-.38,.16);
+  d=smin(d,length(p-vec2(.70,-.04+w))-.31,.16);
+  d=smin(d,length(p-vec2(-.05,.20))-.30,.14);
+  d=min(d,length(p-vec2(1.00,-.36+w*2.))-.085);
+  d=min(d,length(p-vec2(1.13,-.20))-.045);
+  d=min(d,length(p-vec2(-1.02,.30-w*2.))-.075);
+  d=min(d,length(p-vec2(-.93,.47))-.04);
+  d=min(d,length(p-vec2(.86,.46))-.035);
+  return d;}
+float hgt(vec2 p){float s=clamp(-sdf(p)/.25,0.,1.);return sqrt(1.-(1.-s)*(1.-s));}
+vec3 bg(vec2 f){vec2 uv=f/uRes;
+  if(uVid>.5){uv=(uv-.5)*uVT+.5;uv.x=1.-uv.x;}
+  return texture2D(uBg,uv).rgb;}
+void main(){
+  vec2 f=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y);vec2 p=(f-uC)/uK;
+  float d=sdf(p),px=1.5/uK,a=smoothstep(px,-px,d);
+  float e=1.5/uK,h=hgt(p);vec2 gr=vec2(hgt(p+vec2(e,0.))-hgt(p-vec2(e,0.)),hgt(p+vec2(0.,e))-hgt(p-vec2(0.,e)))/(2.*e);
+  vec3 N=normalize(vec3(-gr*.26,1.));N.y=-N.y;
+  vec3 back=bg(f);
+  float sd=sdf(p-vec2(.02,.07)),shadow=(1.-smoothstep(-.1,.2,sd))*.28;
+  vec3 outside=back*(1.-shadow);
+  vec3 refr=uMode>.5?mix(uTint,vec3(1.),.25)*.55:bg(f+vec2(N.x,-N.y)*uK*.16*(1.-h*.4)+vec2(0.,uK*.02));
+  vec3 body=mix(refr*.75,uTint*.6,.66);
+  body*=.78+.32*h;
+  float fr=pow(1.-N.z,1.4);
+  body=mix(body,uTint*1.25+.12,fr*.75);
+  vec3 L1=normalize(vec3(-.45,.62,.64)),L2=normalize(vec3(.6,-.5,.6)),Hv1=normalize(L1+vec3(0.,0.,1.)),Hv2=normalize(L2+vec3(0.,0.,1.));
+  float sp=pow(max(dot(N,Hv1),0.),70.)*1.8+pow(max(dot(N,Hv2),0.),50.)*.7;
+  float ang=atan(N.y,N.x),glint=pow(max(0.,sin(ang*2.+p.x*6.+p.y*4.)),10.)*fr*smoothstep(.06,.25,-d+.1)*.9;
+  vec3 R=reflect(vec3(0.,0.,-1.),N);
+  float env=smoothstep(.45,.62,R.y)*smoothstep(.95,.7,R.y)*.55+smoothstep(.55,.8,-R.y)*.25+smoothstep(.6,.85,abs(R.x))*.3;
+  float edge=smoothstep(.0,.06,-d)*(1.-smoothstep(.06,.14,-d));
+  vec3 col=body+vec3(sp+glint)+vec3(1.,1.,.97)*env*(.4+.6*fr)-uTint*.25*edge*(1.-fr);
+  col+=vec3(1.)*smoothstep(.02,0.,abs(-d-.012))*.35;
+  if(uMode>.5){gl_FragColor=vec4(col,a*(.82+.18*fr));return;}
+  gl_FragColor=vec4(mix(outside,col,a),1.);}`;
+function sh(t,s){const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(o));return o}
+const pr=gl.createProgram();gl.attachShader(pr,sh(gl.VERTEX_SHADER,VS));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,FS));gl.linkProgram(pr);gl.useProgram(pr);
+gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+const lp=gl.getAttribLocation(pr,'p');gl.enableVertexAttribArray(lp);gl.vertexAttribPointer(lp,2,gl.FLOAT,false,0,0);
+const U={};for(const n of['uRes','uC','uK','uT','uSq','uMode','uVid','uTint','uVT','uBg'])U[n]=gl.getUniformLocation(pr,n);
+const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);for(const[k,v]of[[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);
+function upBG(){gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,BG)}
+function size(){D=Math.min(2,devicePixelRatio||1);W=innerWidth;H=innerHeight;cv.width=ui.width=W*D;cv.height=ui.height=H*D;u.setTransform(D,0,0,D,0,0);gl.viewport(0,0,W*D,H*D);
+  K=Math.min(W*.43,240);C=C&&C[0]<W&&C[1]<H?C:[W/2,H*.42];paintBG();if(photo&&PHI)drawPhoto(PHI.src,PHI.mirror);else if(!hasCam)upBG()}
+/* ---------- the cover art ---------- */
+let cover=document.createElement('canvas');
+(function(){cover.width=cover.height=240;const x=cover.getContext('2d');const g=x.createLinearGradient(0,0,240,240);g.addColorStop(0,'#6d7b4a');g.addColorStop(1,'#3b4528');x.fillStyle=g;x.fillRect(0,0,240,240);
+  for(let i=0;i<40;i++){x.fillStyle=`rgba(255,255,255,${Math.random()*.6})`;x.beginPath();x.arc(Math.random()*240,Math.random()*240,Math.random()*2.2,0,7);x.fill()}
+  x.fillStyle='#111';x.beginPath();x.arc(120,120,82,0,7);x.fill();x.strokeStyle='#ffffff22';x.lineWidth=1.5;for(const r of[70,58,46]){x.beginPath();x.arc(120,120,r,0,7);x.stroke()}x.fillStyle='#e9c46a';x.beginPath();x.arc(120,120,24,0,7);x.fill();x.fillStyle='#111';x.beginPath();x.arc(120,120,4,0,7);x.fill()})();
+/* ---------- the player UI painted on the jelly ---------- */
+const au=new Audio();au.loop=true;au.preload='auto';
+const fmt=s=>isFinite(s)?Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0'):'0:00';
+function rr(c,x,y,w,h,r){c.beginPath();c.roundRect?c.roundRect(x,y,w,h,r):c.rect(x,y,w,h)}
+function drawUI(c,cx,cy,k,t){const L=(x,y)=>[cx+x*k,cy+y*k];c.save();
+  c.shadowColor='rgba(0,0,0,.28)';c.shadowBlur=k*.03;c.shadowOffsetY=k*.006;
+  /* cover */
+  const[cx0,cy0]=L(-.74,-.25),cs=k*.30;c.save();rr(c,cx0,cy0,cs,cs,k*.05);c.clip();c.drawImage(cover,cx0,cy0,cs,cs);c.restore();
+  /* title & artist */
+  c.fillStyle='#fff';c.textBaseline='alphabetic';c.font=`700 ${k*.088}px system-ui,-apple-system,sans-serif`;
+  let tt=title;while(c.measureText(tt).width>k*.95&&tt.length>3)tt=tt.slice(0,-2)+'…';c.fillText(tt,...L(-.37,-.14));
+  c.fillStyle='rgba(255,255,255,.72)';c.font=`500 ${k*.066}px system-ui,-apple-system,sans-serif`;let aa=artist;while(c.measureText(aa).width>k*.85&&aa.length>3)aa=aa.slice(0,-2)+'…';c.fillText(aa,...L(-.37,-.035));
+  /* waveform */
+  c.fillStyle='rgba(255,255,255,.85)';for(let i=0;i<7;i++){const hgt=(au.paused?.25:.35+.65*Math.abs(Math.sin(t/180+i*1.3)))*k*(i%3===1?.1:.075);const[x,y]=L(.66+i*.03,-.12);c.fillRect(x,y-hgt/2,k*.016,hgt)}
+  /* progress */
+  const dur=au.getAttribute('src')&&au.duration||30,pos=au.currentTime||0;const[px0,py0]=L(-.68,.1),pw=k*1.36;
+  c.fillStyle='rgba(255,255,255,.35)';rr(c,px0,py0,pw,k*.022,k*.011);c.fill();c.fillStyle='#fff';rr(c,px0,py0,Math.max(k*.022,pw*pos/dur),k*.022,k*.011);c.fill();
+  c.font=`600 ${k*.048}px system-ui,sans-serif`;c.fillStyle='rgba(255,255,255,.8)';c.textAlign='left';c.fillText(fmt(pos),...L(-.68,.19));c.textAlign='right';c.fillText('-'+fmt(dur-pos),...L(.68,.19));c.textAlign='left';
+  /* controls */
+  c.fillStyle='#fff';const tri=(x,y,s,dir)=>{c.beginPath();c.moveTo(x,y-s);c.lineTo(x+dir*s*1.1,y);c.lineTo(x,y+s);c.fill()};
+  let[x,y]=L(-.27,.3);tri(x+k*.02,y,k*.045,-1);tri(x-k*.04,y,k*.045,-1);
+  [x,y]=L(.27,.3);tri(x-k*.02,y,k*.045,1);tri(x+k*.04,y,k*.045,1);
+  [x,y]=L(0,.3);if(au.paused)tri(x-k*.035,y,k*.065,1);else{c.fillRect(x-k*.05,y-k*.062,k*.032,k*.124);c.fillRect(x+k*.018,y-k*.062,k*.032,k*.124)}
+  [x,y]=L(.6,.3);c.strokeStyle='rgba(255,255,255,.85)';c.lineWidth=k*.014;for(const r of[.025,.05]){c.beginPath();c.arc(x,y,k*r,Math.PI*1.15,Math.PI*1.85);c.stroke()}c.beginPath();c.moveTo(x,y+k*.01);c.lineTo(x+k*.03,y+k*.06);c.lineTo(x-k*.03,y+k*.06);c.fill();
+  c.restore()}
+/* ---------- frame loop ---------- */
+let sq=0,sqT=0;
+function render(t,mode){gl.uniform2f(U.uRes,W*D,H*D);gl.uniform2f(U.uC,C[0]*D,C[1]*D);gl.uniform1f(U.uK,K*D);gl.uniform1f(U.uT,t/1000);
+  gl.uniform1f(U.uSq,sq);gl.uniform1f(U.uMode,mode);gl.uniform1f(U.uVid,hasCam&&!photo?1:0);gl.uniform3fv(U.uTint,customTint||TINTS[ti]);
+  let vt=[1,1];if(hasCam&&!photo){const vw=vid.videoWidth,vh=vid.videoHeight,s=Math.max(W/vw,H/vh);vt=[W/(vw*s),H/(vh*s)]}gl.uniform2f(U.uVT,vt[0],vt[1]);
+  gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);gl.drawArrays(gl.TRIANGLES,0,3)}
+function frame(t){if(hasCam&&!photo&&vid.readyState>=2){gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,vid)}
+  if(Ct&&!drag){C=[C[0]+(Ct[0]-C[0])*.12,C[1]+(Ct[1]-C[1])*.12];if(Math.hypot(Ct[0]-C[0],Ct[1]-C[1])<.5)Ct=null}
+  sq*=.94;render(t,0);u.clearRect(0,0,W,H);drawUI(u,C[0],C[1],K,t);requestAnimationFrame(frame)}
+/* ---------- touch: buttons on the player, drag to move ---------- */
+let drag=null;
+function hit(x,y){const lx=(x-C[0])/K,ly=(y-C[1])/K;if(Math.abs(lx)>1.15||Math.abs(ly)>.55)return null;
+  if(ly>.2&&ly<.42){if(Math.abs(lx)<.12)return'play';if(Math.abs(lx+.27)<.12)return'prev';if(Math.abs(lx-.27)<.12)return'next'}
+  if(lx>-.78&&lx<-.4&&ly>-.28&&ly<.08)return'cover';if(lx>-.4&&lx<.5&&ly>-.24&&ly<.02)return'title';return'body'}
+ui.addEventListener('pointerdown',e=>{const h=hit(e.clientX,e.clientY);if(!h)return;drag={h,x:e.clientX,y:e.clientY,c:[...C],moved:false};ui.setPointerCapture(e.pointerId)});
+ui.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(!drag.moved&&Math.hypot(dx,dy)>8)drag.moved=true;
+  if(drag.moved)C=[Math.max(K*.6,Math.min(W-K*.6,drag.c[0]+dx)),Math.max(K*.5,Math.min(H-K*.5,drag.c[1]+dy))]});
+ui.addEventListener('pointerup',()=>{if(!drag)return;const{h,moved}=drag;drag=null;sq=1;$('hint').style.opacity=0;if(moved)return;
+  if(h==='play'){if(!au.getAttribute('src'))return;au.paused?au.play().catch(()=>{}):au.pause()}
+  else if(h==='prev')au.currentTime=0;else if(h==='next')au.currentTime=Math.min((au.duration||0)-1,au.currentTime+15);
+  else if(h==='cover')$('file').click();
+  else if(h==='title'){const nt=prompt('Song title',title);if(nt!==null&&nt.trim()){title=nt.trim().slice(0,40);localStorage.setItem('jelly-title',title)}
+    const na=prompt('Artist',artist);if(na!==null&&na.trim()){artist=na.trim().slice(0,40);localStorage.setItem('jelly-artist',artist)}}});
+
+$('file').onchange=e=>{const f=e.target.files[0];if(!f)return;const im=new Image();im.onload=()=>{const c=document.createElement('canvas');c.width=c.height=360;const s=Math.min(im.width,im.height);c.getContext('2d').drawImage(im,(im.width-s)/2,(im.height-s)/2,s,s,0,0,360,360);cover=c;sq=1};im.src=URL.createObjectURL(f)};
+$('tint').onclick=()=>{if(customTint){customTint=null}else ti=(ti+1)%TINTS.length;localStorage.setItem('jelly-tint',ti);sq=1};
+/* ---------- photo (with the camera) and sticker (see-through PNG) ---------- */
+let outBlob=null,outName='';
+function show(c,name,txt){outName=name;$('ptxt').textContent=txt;c.toBlob(b=>{outBlob=b;$('pimg').src=URL.createObjectURL(b);$('out').hidden=false},'image/png')}
+/* ---------- songs by mood ---------- */
+const MOODS={
+  winter:{label:'❄ snowy mood',songs:[["Last Christmas", "Wham!"], ["All I Want for Christmas Is You", "Mariah Carey"], ["Snowman", "Sia"], ["Santa Tell Me", "Ariana Grande"], ["Miracles in December", "EXO"], ["The First Snow", "EXO"], ["Let It Snow! Let It Snow! Let It Snow!", "Frank Sinatra"], ["Underneath the Tree", "Kelly Clarkson"], ["Christmas Tree Farm", "Taylor Swift"], ["Mistletoe", "Justin Bieber"], ["It's Beginning to Look a Lot Like Christmas", "Michael Bublé"], ["Jingle Bell Rock", "Bobby Helms"], ["Rockin' Around the Christmas Tree", "Brenda Lee"], ["Feliz Navidad", "José Feliciano"], ["Santa Baby", "Eartha Kitt"], ["Winter Bear", "V"], ["A Holly Jolly Christmas", "Burl Ives"], ["Sleigh Ride", "The Ronettes"], ["Wonderful Christmastime", "Paul McCartney"], ["Merry Christmas", "Ed Sheeran"], ["Let It Go", "Idina Menzel"]]},
+  summer:{label:'☀️ sunny mood',songs:[["Sunflower", "Post Malone"], ["Super Shy", "NewJeans"], ["Watermelon Sugar", "Harry Styles"], ["Espresso", "Sabrina Carpenter"], ["Dynamite", "BTS"], ["Levitating", "Dua Lipa"], ["Seven", "Jung Kook"], ["Hype Boy", "NewJeans"], ["Cruel Summer", "Taylor Swift"], ["As It Was", "Harry Styles"], ["Butter", "BTS"], ["Summer", "Calvin Harris"], ["Island in the Sun", "Weezer"], ["Bubble Gum", "NewJeans"], ["Smart", "LE SSERAFIM"], ["Sunroof", "Nicky Youre"]]},
+  night:{label:'🌙 night mood',songs:[["Blinding Lights", "The Weeknd"], ["Through the Night", "IU"], ["Night Changes", "One Direction"], ["Ditto", "NewJeans"], ["Midnight City", "M83"], ["Supernova", "aespa"], ["Starboy", "The Weeknd"], ["Die For You", "The Weeknd"], ["505", "Arctic Monkeys"], ["Do I Wanna Know?", "Arctic Monkeys"], ["NIGHT DANCER", "imase"], ["eight", "IU"], ["Lovesick Girls", "BLACKPINK"], ["Drama", "aespa"], ["Bad Habits", "Ed Sheeran"], ["Streets", "Doja Cat"]]},
+  cozy:{label:'☕ cozy mood',songs:[["Banana Pancakes", "Jack Johnson"], ["Sunday Morning", "Maroon 5"], ["Put Your Records On", "Corinne Bailey Rae"], ["Lover", "Taylor Swift"], ["Coffee", "beabadoobee"], ["Golden Hour", "JVKE"], ["Lovely Day", "Bill Withers"], ["Better Together", "Jack Johnson"], ["Bubbly", "Colbie Caillat"], ["I'm Yours", "Jason Mraz"], ["Palette", "IU"], ["From The Start", "Laufey"], ["Blueming", "IU"], ["Sweater Weather", "The Neighbourhood"], ["Valentine", "Laufey"], ["Home", "Edward Sharpe & The Magnetic Zeros"]]},
+  cute:{label:'🐾 cute mood',songs:[["Happy", "Pharrell Williams"], ["How Sweet", "NewJeans"], ["Cupid", "FIFTY FIFTY"], ["Magnetic", "ILLIT"], ["Good Day", "IU"], ["Walking on Sunshine", "Katrina & The Waves"], ["OMG", "NewJeans"], ["TT", "TWICE"], ["Cherish (My Love)", "ILLIT"], ["CAN'T STOP THE FEELING!", "Justin Timberlake"], ["Dance The Night", "Dua Lipa"], ["Like JENNIE", "JENNIE"], ["CHEER UP", "TWICE"], ["FANCY", "TWICE"], ["Sugar", "Maroon 5"], ["Shake It Off", "Taylor Swift"]]},
+  nature:{label:'🌿 fresh mood',songs:[["Flowers", "Miley Cyrus"], ["Spring Day", "BTS"], ["Here Comes the Sun", "The Beatles"], ["Wild Flower", "Park Hyo Shin"], ["Riptide", "Vance Joy"], ["Budapest", "George Ezra"], ["Sunday Best", "Surfaces"], ["Daisies", "Justin Bieber"], ["LILAC", "IU"], ["Banana Pancakes", "Jack Johnson"], ["Put Your Records On", "Corinne Bailey Rae"], ["ocean eyes", "Billie Eilish"], ["Lost Stars", "Adam Levine"], ["Bloom", "The Paper Kites"], ["Fly Me To The Moon", "Frank Sinatra"]]},
+  sunset:{label:'🌇 golden mood',songs:[["Golden Hour", "JVKE"], ["Die With A Smile", "Lady Gaga"], ["cardigan", "Taylor Swift"], ["Yellow", "Coldplay"], ["Love wins all", "IU"], ["Until I Found You", "Stephen Sanchez"], ["Fix You", "Coldplay"], ["Line Without a Hook", "Ricky Montgomery"], ["Love Story", "Taylor Swift"], ["Night Changes", "One Direction"], ["Sweater Weather", "The Neighbourhood"], ["Perfect", "Ed Sheeran"], ["Photograph", "Ed Sheeran"], ["Glimpse of Us", "Joji"], ["Sparks", "Coldplay"], ["Can't Help Falling in Love", "Elvis Presley"]]},
+  pop:{label:'✨ main-character mood',songs:[["APT.", "ROSÉ"], ["Die With A Smile", "Lady Gaga"], ["Espresso", "Sabrina Carpenter"], ["Supernova", "aespa"], ["Ditto", "NewJeans"], ["Golden", "HUNTR/X"], ["Lover", "Taylor Swift"], ["Pink Venom", "BLACKPINK"], ["LOVE DIVE", "IVE"], ["Mantra", "JENNIE"], ["Super", "SEVENTEEN"], ["Next Level", "aespa"], ["After LIKE", "IVE"], ["Anti-Hero", "Taylor Swift"], ["Training Season", "Dua Lipa"], ["BIRDS OF A FEATHER", "Billie Eilish"], ["Good Luck, Babe!", "Chappell Roan"], ["Please Please Please", "Sabrina Carpenter"], ["Whiplash", "aespa"]]}};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+let busy=false,curMood='pop',lastSong='';
+/* ---------- reading the photo: what is in it (on-device classifier) + its colours ---------- */
+let CLS=null;
+async function loadCls(){if(CLS!==null)return CLS;try{const V=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
+  const fs=await V.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+  CLS=await V.ImageClassifier.createFromOptions(fs,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/image_classifier/efficientnet_lite0/float32/1/efficientnet_lite0.tflite'},maxResults:6,runningMode:'IMAGE'})}catch(e){CLS=false}return CLS}
+const clsP=loadCls();
+const RX={winter:/snow|\bski\b|sled|igloo|mitten|stocking|\balp\b|snowmobile|parka|christmas/,
+  cute:/dog|retriever|terrier|spaniel|poodle|\bpug\b|pembroke|corgi|shih|maltese|pomeranian|samoyed|husky|malamute|chihuahua|beagle|collie|bulldog|dachshund|schnauzer|papillon|labrador|shepherd|hound|\bcat\b|tabby|persian|siamese|kitten|hamster|rabbit|hare|guinea pig|teddy|panda|koala/,
+  cozy:/espresso|\bcup\b|coffee|mug|plate|pizza|burger|hotdog|bagel|pretzel|ice cream|trifle|cake|chocolate|carbonara|soup|consomme|potpie|burrito|guacamole|meat loaf|french loaf|dough|strawberr|pomegranate|wine|beer|restaurant|bakery|dining table|menu|teapot|waffle|eggnog|book|candle|quilt|sweater|cardigan/,
+  summer:/seashore|sandbar|beach|swimming|swimsuit|bikini|sunglass|sunscreen|surf|paddle|canoe|speedboat|catamaran|yacht|snorkel|coral|promontory|pier|lakeside|boathouse/,
+  nature:/daisy|flower|valley|cliff|mountain|garden|greenhouse|vase|rapeseed|\bhay\b|corn|mushroom|maze|geyser|park bench|bee\b|butterfly/,
+  night:/street|traffic|\bcab\b|taxi|tram|streetcar|skyscraper|scoreboard|theater|cinema|stage|spotlight|bridge|subway|limousine|neon|fountain/};
+function stats(c){const s=48,t=document.createElement('canvas');t.width=t.height=s;const x=t.getContext('2d');x.drawImage(c,0,0,s,s);const d=x.getImageData(0,0,s,s).data;
+  let L=0,white=0,warm=0,green=0,blue=0,dark=0,sr=0,sg=0,sb=0,sw=0;
+  for(let i=0;i<d.length;i+=4){const r=d[i]/255,g=d[i+1]/255,b=d[i+2]/255,mx=Math.max(r,g,b),mn=Math.min(r,g,b),l=(mx+mn)/2,sat=mx-mn;L+=l;
+    if(l>.78&&sat<.15)white++;if(l<.22)dark++;
+    if(sat>.18){let h;if(mx===r)h=((g-b)/sat+6)%6;else if(mx===g)h=(b-r)/sat+2;else h=(r-g)/sat+4;h*=60;
+      if(h<50||h>330)warm++;else if(h<160)green++;else if(h<260)blue++;const w=sat*sat;sr+=r*w;sg+=g*w;sb+=b*w;sw+=w}}
+  const n=s*s;return{L:L/n,white:white/n,warm:warm/n,green:green/n,blue:blue/n,dark:dark/n,dom:sw>0?[sr/sw,sg/sw,sb/sw]:null}}
+async function readPhoto(c){const st=stats(c);let names=[];
+  const cls=await Promise.race([clsP,sleep(6000).then(()=>false)]);
+  if(cls){try{names=cls.classify(c).classifications[0].categories.filter(k=>k.score>.1).map(k=>k.categoryName.toLowerCase())}catch(e){}}
+  const has=m=>names.some(n=>RX[m].test(n));let mood;
+  if(has('winter')||(st.white>.32&&st.blue>=st.warm))mood='winter';
+  else if(has('cute'))mood='cute';else if(has('cozy'))mood='cozy';else if(has('summer'))mood='summer';
+  else if(st.L<.27||st.dark>.45)mood='night';else if(st.warm>.42&&st.L>.3)mood='sunset';
+  else if(has('nature')||st.green>.3)mood='nature';else if(has('night'))mood='night';else if(st.blue>.32&&st.L>.5)mood='summer';else mood='pop';
+  /* jelly takes the photo's own colour, softened */
+  let tint=null;if(st.dom){const[r,g,b]=st.dom,m=Math.max(r,g,b,.01);tint=[r/m,g/m,b/m].map(v=>.35+.6*v)}
+  return{mood,tint,names}}
+/* ---------- find the song on iTunes: the title shown is always the track that plays ---------- */
+const clean=t=>t.replace(/\s*[\(\[][^\)\]]*[\)\]]\s*$/,'').trim();
+async function findSong([t,a]){const r={title:t,artist:a,img:null,preview:null};
+  try{const url='https://itunes.apple.com/search?'+new URLSearchParams({term:t+' '+a,entity:'song',limit:'10',country:'US'});let j;try{j=await(await fetch(url)).json()}catch(e){await sleep(1500);j=await(await fetch(url)).json()}
+    const key=s=>s.toLowerCase().replace(/[^a-z0-9가-힣]/g,'');
+    const ok=(j.results||[]).filter(x=>x.previewUrl&&key(x.trackName).startsWith(key(t).slice(0,6))&&!/remix|live|karaoke|instrumental|sped|slowed/i.test(x.trackName)),ka=key(a);
+    const x=ok.find(x=>key(x.artistName).startsWith(ka.slice(0,5)))||ok.find(x=>key(x.artistName).includes(ka.slice(0,5)));
+    if(x){r.title=clean(x.trackName);r.artist=x.artistName;r.preview=x.previewUrl;
+      r.img=await new Promise(ok=>{const im=new Image();im.crossOrigin='anonymous';im.onload=()=>ok(im);im.onerror=()=>ok(null);im.src=x.artworkUrl100.replace('100x100bb','600x600bb')})}}catch(e){}
+  return r}
+function vinyl(){const c=document.createElement('canvas');c.width=c.height=240;const x=c.getContext('2d');x.fillStyle='#3b4528';x.fillRect(0,0,240,240);x.fillStyle='#111';x.beginPath();x.arc(120,120,82,0,7);x.fill();x.fillStyle=`hsl(${Math.random()*360},70%,65%)`;x.beginPath();x.arc(120,120,24,0,7);x.fill();return c}
+let AC=null;
+function tick(){try{AC=AC||new AudioContext();const n=AC.createOscillator(),q=AC.createGain();n.frequency.value=1400+Math.random()*500;q.gain.setValueAtTime(.05,AC.currentTime);q.gain.exponentialRampToValueAtTime(.0001,AC.currentTime+.05);n.connect(q).connect(AC.destination);n.start();n.stop(AC.currentTime+.05)}catch(e){}}
+function moodChip(t){$('mood').textContent=t;$('mood').style.opacity=t?1:0}
+/* spin through titles, then land on a song that fits the mood */
+async function spinTo(moodP){const all=Object.values(MOODS).flatMap(m=>m.songs);
+  au.muted=true;au.play().then(()=>au.pause()).catch(()=>{});
+  let found=null,res=null;moodP.then(m=>{res=m;const pool=MOODS[m.mood].songs.filter(s=>s[0]!==lastSong);const s=pool[Math.random()*pool.length|0];lastSong=s[0];found=findSong(s)});
+  const t0=performance.now();let gap=60;
+  while(performance.now()-t0<1600||!found){const s=all[Math.random()*all.length|0];title=s[0];artist=s[1];cover=vinyl();sq=.5;tick();await sleep(gap);gap=Math.min(gap*1.1,220)}
+  const r=await found;title=r.title;artist=r.artist;
+  if(r.img){const c=document.createElement('canvas');c.width=c.height=360;c.getContext('2d').drawImage(r.img,0,0,360,360);cover=c}else cover=vinyl();
+  sq=1;au.pause();au.muted=false;
+  if(r.preview){au.src=r.preview;au.currentTime=0;au.play().catch(()=>{})}else au.removeAttribute('src');
+  moodChip(MOODS[res.mood].label+(r.preview?'':' · no preview here'));return r}
+/* ---------- the photo ---------- */
+let PHI=null,curRead=null;
+/* find the calmest part of the photo (fewest edges, away from the busy middle) for the player */
+function place(){const gw=90,gh=Math.round(90*H/W),t=document.createElement('canvas');t.width=gw;t.height=gh;const x=t.getContext('2d');x.drawImage(BG,0,0,gw,gh);
+  const d=x.getImageData(0,0,gw,gh).data,L=new Float32Array(gw*gh);for(let i=0;i<gw*gh;i++)L[i]=(d[i*4]*.3+d[i*4+1]*.59+d[i*4+2]*.11)/255;
+  const E=new Float32Array((gw+1)*(gh+1));
+  for(let y=0;y<gh;y++)for(let x0=0;x0<gw;x0++){const i=y*gw+x0,gx=x0<gw-1?Math.abs(L[i+1]-L[i]):0,gy=y<gh-1?Math.abs(L[i+gw]-L[i]):0;
+    E[(y+1)*(gw+1)+x0+1]=gx+gy+E[y*(gw+1)+x0+1]+E[(y+1)*(gw+1)+x0]-E[y*(gw+1)+x0]}
+  const sum=(x1,y1,x2,y2)=>E[y2*(gw+1)+x2]-E[y1*(gw+1)+x2]-E[y2*(gw+1)+x1]+E[y1*(gw+1)+x1];
+  const bw=K*2.3,bh=K*1.05,top=90+bh/2,bot=H-110-bh/2,c=[];
+  const xs=[];for(let cx=bw/2+6;cx<=W-bw/2-6;cx+=W/24)xs.push(cx);if(!xs.length)xs.push(W/2);
+  for(let cy=top;cy<=bot;cy+=H/40)for(const cx of xs){
+    const x1=Math.max(0,Math.round((cx-bw/2)/W*gw)),x2=Math.min(gw,Math.round((cx+bw/2)/W*gw)),y1=Math.max(0,Math.round((cy-bh/2)/H*gh)),y2=Math.min(gh,Math.round((cy+bh/2)/H*gh));
+    const e=sum(x1,y1,x2,y2)/Math.max(1,(x2-x1)*(y2-y1)),mid=1-Math.min(1,Math.hypot((cx-W/2)/W,(cy-H*.45)/H)*2.2);
+    c.push([e+mid*.09,cx,cy])}
+  if(!c.length)return[W/2,H*.66];c.sort((a,b)=>a[0]-b[0]);const best=c.filter(q=>q[0]<=c[0][0]*1.12+.002);const q=best[Math.random()*best.length|0];return[Math.max(K*1.1,Math.min(W-K*1.1,q[1])),q[2]]}
+function drawPhoto(src,mirror){PHI={src,mirror};paintBG();bx.setTransform(1,0,0,1,0,0);const sw=src.videoWidth||src.naturalWidth||src.width,sh=src.videoHeight||src.naturalHeight||src.height,k=Math.max(BG.width/sw,BG.height/sh);
+  bx.save();if(mirror){bx.translate(BG.width,0);bx.scale(-1,1)}bx.drawImage(src,(BG.width-sw*k)/2,(BG.height-sh*k)/2,sw*k,sh*k);bx.restore();upBG()}
+async function usePhoto(src,mirror){if(busy)return;busy=true;photo=true;
+  let still=src;if(src.videoWidth){still=document.createElement('canvas');still.width=src.videoWidth;still.height=src.videoHeight;still.getContext('2d').drawImage(src,0,0)}
+  drawPhoto(still,mirror);Ct=place();
+  $('flash').style.transition='none';$('flash').style.opacity=1;requestAnimationFrame(()=>{$('flash').style.transition='opacity .6s';$('flash').style.opacity=0});
+  $('hint').style.opacity=0;$('barLive').hidden=true;$('barPhoto').hidden=false;moodChip('reading your photo…');
+  curRead=readPhoto(still).then(m=>{curMood=m.mood;if(m.tint)customTint=m.tint;return m});
+  await spinTo(curRead);busy=false}
+$('snap').onclick=async()=>{if(!hasCam){$('pfile').click();return}if(busy)return;
+  for(const n of[3,2,1]){$('cd').textContent=n;await sleep(700)}$('cd').textContent='';usePhoto(vid,true)};
+$('pick').onclick=()=>$('pfile').click();
+$('pfile').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const im=new Image();im.onload=()=>usePhoto(im,false);im.src=URL.createObjectURL(f)};
+$('reroll').onclick=async()=>{if(busy||!curRead)return;busy=true;await spinTo(curRead);busy=false};
+$('again').onclick=()=>{if(busy)return;photo=false;customTint=null;au.pause();au.removeAttribute('src');title='your song ✦';artist='take or pick a photo';cover=vinyl();moodChip('');
+  $('barPhoto').hidden=true;$('barLive').hidden=false;$('hint').style.opacity=1;paintBG();if(!hasCam)upBG()};
+function compose(){const t=performance.now();render(t,0);const c=document.createElement('canvas');c.width=W*D;c.height=H*D;const x=c.getContext('2d');x.drawImage(cv,0,0);x.scale(D,D);drawUI(x,C[0],C[1],K,t);return c}
+$('shot').onclick=()=>{show(compose(),'jelly-photo.png','');const p=$('ptxt');const b=document.createElement('b');b.textContent='your song: '+title+' — '+artist;p.appendChild(b);
+  if(au.getAttribute('src')){const sm=document.createElement('small');sm.textContent='30-sec preview from Apple Music';p.appendChild(sm)}};
+$('stk').onclick=()=>{const t=performance.now();render(t,1);const bw=K*2.4,bh=K*1.15,x0=C[0]-bw/2,y0=C[1]-bh/2;
+  const c=document.createElement('canvas');c.width=bw*D;c.height=bh*D;const x=c.getContext('2d');x.drawImage(cv,x0*D,y0*D,bw*D,bh*D,0,0,bw*D,bh*D);x.scale(D,D);drawUI(x,bw/2,bh/2,K,t);
+  render(t,0);show(c,'jelly-sticker.png','see-through sticker — paste it on your story ✦')};
+$('close').onclick=()=>{$('out').hidden=true};
+$('save').onclick=async()=>{const f=new File([outBlob],outName,{type:'image/png'});
+  const dl=window.claude?.use?await window.claude.use('downloads').catch(()=>null):null;
+  if(dl){try{await dl.save({filename:outName,data:outBlob})}catch(e){if(e&&e.code==='host_unavailable'||e&&e.code==='unavailable')alert('Long-press the picture to save it.')}return}
+  if(navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]});return}catch(e){if(e.name==='AbortError')return}}
+  const a=document.createElement('a');a.href=URL.createObjectURL(outBlob);a.download=outName;a.click()};
+/* ---------- camera ---------- */
+async function startCam(){try{const st=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:1280},height:{ideal:960}},audio:false});vid.srcObject=st;await vid.play();hasCam=true}catch(e){}}
+size();addEventListener('resize',()=>{if(Math.abs(innerWidth-W)>40||Math.abs(innerHeight-H)>120)size()});
+requestAnimationFrame(frame);startCam();
+</script>
+</body>
+</html>
